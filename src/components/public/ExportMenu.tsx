@@ -1,0 +1,133 @@
+import { ChevronDown, FileDown, Loader2, Presentation } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { publicApi } from '../../lib/api';
+import { useI18n } from '../../lib/i18n';
+
+interface ExportMenuProps {
+  onToast?: (type: 'success' | 'error', message: string) => void;
+  align?: 'left' | 'right';
+  compact?: boolean;
+}
+
+export function ExportMenu({
+  onToast,
+  align = 'left',
+  compact = false,
+}: ExportMenuProps) {
+  const { lang, t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [busyFormat, setBusyFormat] = useState<'pdf' | 'slides' | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const handleExport = async (format: 'pdf' | 'slides') => {
+    setOpen(false);
+    setBusyFormat(format);
+    try {
+      await publicApi.downloadExport(format, lang);
+      onToast?.(
+        'success',
+        format === 'pdf' ? t('export.successPdf') : t('export.successSlides')
+      );
+    } catch (err) {
+      const msg = err instanceof Error && err.message ? err.message : t('export.error');
+      onToast?.('error', msg);
+    } finally {
+      setBusyFormat(null);
+    }
+  };
+
+  const isBusy = busyFormat !== null;
+
+  return (
+    <div ref={rootRef} className="relative inline-block">
+      <button
+        type="button"
+        disabled={isBusy}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[2px] border border-[var(--border)] bg-[var(--bg)] font-semibold tracking-wider uppercase text-[var(--text)] transition-colors duration-150 hover:border-[#FFD400] disabled:cursor-wait disabled:opacity-70 ${
+          compact ? 'h-10 px-3 text-[11px]' : 'min-h-[46px] px-5 py-3 text-xs'
+        }`}
+      >
+        {isBusy ? (
+          <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />
+        ) : (
+          <FileDown className="h-4 w-4" strokeWidth={1.75} />
+        )}
+        <span>{isBusy ? t('export.exporting') : t('export.button')}</span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+          strokeWidth={1.75}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          aria-label={t('export.button')}
+          className={`absolute z-50 mt-1.5 w-64 rounded-[2px] border border-[var(--border-strong)] bg-[var(--bg)] py-1 ${
+            align === 'right' ? 'right-0' : 'left-0'
+          }`}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => void handleExport('pdf')}
+            className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-[var(--surface)]"
+          >
+            <FileDown className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text)]" strokeWidth={1.75} />
+            <span className="min-w-0">
+              <span className="block text-xs font-semibold tracking-wide text-[var(--text)]">
+                {t('export.downloadPdf')}
+              </span>
+              <span className="mt-0.5 block font-mono-index text-[10px] uppercase text-[var(--text-muted)]">
+                {t('export.pdfMeta')} · {lang.toUpperCase()}
+              </span>
+            </span>
+          </button>
+
+          <div className="mx-3 border-t border-[var(--border)]" />
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => void handleExport('slides')}
+            className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-[var(--surface)]"
+          >
+            <Presentation
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text)]"
+              strokeWidth={1.75}
+            />
+            <span className="min-w-0">
+              <span className="block text-xs font-semibold tracking-wide text-[var(--text)]">
+                {t('export.downloadSlides')}
+              </span>
+              <span className="mt-0.5 block font-mono-index text-[10px] uppercase text-[var(--text-muted)]">
+                {t('export.slidesMeta')} · {lang.toUpperCase()}
+              </span>
+            </span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

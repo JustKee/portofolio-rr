@@ -1,0 +1,134 @@
+{
+  "nav": {
+    "home": "Home",
+    "skipToContent": "Skip to content",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu",
+    "toggleThemeLight": "Switch to light mode",
+    "toggleThemeDark": "Switch to dark mode",
+    "languageLabel": "Language",
+    "previewBadge": "PREVIEW",
+    "downloadCv": "CV"
+  },
+  "hero": {
+    "availability": "Status",
+    "viewProjects": "Selected work",
+    "contact": "Get in touch",
+    "downloadCv": "Download CV",
+    "yearsExperience": "Years experience",
+    "projectsShipped": "Projects shipped",
+    "location": "Location",
+    "scrollHint": "Scroll"
+  },
+  "export": {
+    "button": "Export",
+    "exporting": "Exporting...",
+    "downloadPdf": "Download as PDF",
+    "pdfMeta": "A4 print-ready document",
+    "downloadSlides": "Download as Slides (.pptx)",
+    "slidesMeta": "16:9 editable presentation",
+    "successPdf": "Portfolio PDF downloaded.",
+    "successSlides": "Portfolio slides (.pptx) downloaded.",
+    "error": "Could not export portfolio. Please try again."
+  },
+  "about": {
+    "defaultTitle": "About",
+    "heading": "Background & practice",
+    "basedIn": "Based in",
+    "availability": "Availability",
+    "directEmail": "Direct email",
+    "experience": "Experience",
+    "shipped": "Shipped"
+  },
+  "skills": {
+    "defaultTitle": "Skills",
+    "heading": "Technical stack",
+    "capabilities": "capabilities",
+    "empty": "No skills listed yet."
+  },
+  "projects": {
+    "defaultTitle": "Projects",
+    "heading": "Selected work",
+    "all": "All",
+    "filterByCategory": "Category",
+    "filterByTech": "Tech",
+    "viewIndex": "Index",
+    "viewGrid": "Grid",
+    "colIndex": "No.",
+    "colProject": "Project",
+    "colCategory": "Category",
+    "colStack": "Stack",
+    "colYear": "Year",
+    "colLinks": "Links",
+    "featured": "Featured",
+    "live": "Live",
+    "code": "Code",
+    "details": "Details",
+    "close": "Close",
+    "clearFilters": "Clear filters",
+    "showing": "Showing {{count}} of {{total}}",
+    "empty": "No projects match the current filter.",
+    "overview": "Overview",
+    "technologies": "Technologies",
+    "visitLive": "Visit live site",
+    "viewSource": "View source"
+  },
+  "experience": {
+    "defaultTitle": "Experience",
+    "heading": "Experience & education",
+    "workHeading": "Work experience",
+    "educationHeading": "Education",
+    "present": "Present",
+    "emptyWork": "No work experience entries yet.",
+    "emptyEducation": "No education entries yet."
+  },
+  "certifications": {
+    "defaultTitle": "Certifications",
+    "heading": "Certifications",
+    "issued": "Issued",
+    "credentialId": "ID",
+    "verify": "Verify",
+    "empty": "No certifications listed yet."
+  },
+  "contact": {
+    "defaultTitle": "Contact",
+    "heading": "Start a conversation",
+    "intro": "Available for focused product engineering, technical direction, and consulting.",
+    "emailLabel": "Email",
+    "locationLabel": "Location",
+    "socialLabel": "Elsewhere",
+    "downloadCv": "Download CV",
+    "cvFallbackNote": "Downloads in {{lang}} (available copy)",
+    "formName": "Name",
+    "formNamePlaceholder": "Your name",
+    "formEmail": "Email",
+    "formEmailPlaceholder": "you@example.com",
+    "formSubject": "Subject",
+    "formSubjectPlaceholder": "Project inquiry",
+    "formMessage": "Message",
+    "formMessagePlaceholder": "Share scope, timeline, or context...",
+    "submit": "Send message",
+    "sending": "Sending...",
+    "success": "Message sent. I will get back to you soon.",
+    "error": "Failed to send message. Please try again.",
+    "validationError": "Please complete all required fields."
+  },
+  "footer": {
+    "backToTop": "Back to top",
+    "updated": "Updated",
+    "rights": "All rights reserved."
+  },
+  "notFound": {
+    "code": "404",
+    "kicker": "Error / Not found",
+    "heading": "This page does not exist.",
+    "description": "The link may be outdated or the address was typed incorrectly.",
+    "backHome": "Return to portfolio"
+  },
+  "common": {
+    "loading": "Loading portfolio...",
+    "loadErrorTitle": "Could not load portfolio",
+    "loadErrorBody": "Something went wrong while fetching content.",
+    "retry": "Retry"
+  }
+}

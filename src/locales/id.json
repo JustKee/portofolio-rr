@@ -1,0 +1,134 @@
+{
+  "nav": {
+    "home": "Beranda",
+    "skipToContent": "Langsung ke konten",
+    "openMenu": "Buka menu",
+    "closeMenu": "Tutup menu",
+    "toggleThemeLight": "Ganti ke mode terang",
+    "toggleThemeDark": "Ganti ke mode gelap",
+    "languageLabel": "Bahasa",
+    "previewBadge": "PRATINJAU",
+    "downloadCv": "CV"
+  },
+  "hero": {
+    "availability": "Status",
+    "viewProjects": "Karya pilihan",
+    "contact": "Hubungi saya",
+    "downloadCv": "Unduh CV",
+    "yearsExperience": "Tahun pengalaman",
+    "projectsShipped": "Proyek dirilis",
+    "location": "Lokasi",
+    "scrollHint": "Gulir"
+  },
+  "export": {
+    "button": "Ekspor",
+    "exporting": "Mengekspor...",
+    "downloadPdf": "Unduh sebagai PDF",
+    "pdfMeta": "Dokumen A4 siap cetak",
+    "downloadSlides": "Unduh sebagai Slide (.pptx)",
+    "slidesMeta": "Presentasi 16:9 dapat diedit",
+    "successPdf": "Portofolio PDF berhasil diunduh.",
+    "successSlides": "Slide portofolio (.pptx) berhasil diunduh.",
+    "error": "Gagal mengekspor portofolio. Silakan coba lagi."
+  },
+  "about": {
+    "defaultTitle": "Tentang",
+    "heading": "Latar belakang & praktik",
+    "basedIn": "Domisili",
+    "availability": "Ketersediaan",
+    "directEmail": "Email langsung",
+    "experience": "Pengalaman",
+    "shipped": "Dirilis"
+  },
+  "skills": {
+    "defaultTitle": "Keahlian",
+    "heading": "Teknologi & keahlian",
+    "capabilities": "keahlian",
+    "empty": "Belum ada keahlian yang ditampilkan."
+  },
+  "projects": {
+    "defaultTitle": "Proyek",
+    "heading": "Karya pilihan",
+    "all": "Semua",
+    "filterByCategory": "Kategori",
+    "filterByTech": "Teknologi",
+    "viewIndex": "Daftar",
+    "viewGrid": "Grid",
+    "colIndex": "No.",
+    "colProject": "Proyek",
+    "colCategory": "Kategori",
+    "colStack": "Teknologi",
+    "colYear": "Tahun",
+    "colLinks": "Tautan",
+    "featured": "Unggulan",
+    "live": "Situs",
+    "code": "Kode",
+    "details": "Detail",
+    "close": "Tutup",
+    "clearFilters": "Hapus filter",
+    "showing": "Menampilkan {{count}} dari {{total}}",
+    "empty": "Tidak ada proyek yang sesuai filter.",
+    "overview": "Ringkasan",
+    "technologies": "Teknologi",
+    "visitLive": "Buka situs langsung",
+    "viewSource": "Lihat kode sumber"
+  },
+  "experience": {
+    "defaultTitle": "Pengalaman",
+    "heading": "Pengalaman & pendidikan",
+    "workHeading": "Pengalaman kerja",
+    "educationHeading": "Pendidikan",
+    "present": "Sekarang",
+    "emptyWork": "Belum ada data pengalaman kerja.",
+    "emptyEducation": "Belum ada data pendidikan."
+  },
+  "certifications": {
+    "defaultTitle": "Sertifikasi",
+    "heading": "Sertifikasi",
+    "issued": "Diterbitkan",
+    "credentialId": "ID",
+    "verify": "Verifikasi",
+    "empty": "Belum ada sertifikasi yang ditampilkan."
+  },
+  "contact": {
+    "defaultTitle": "Kontak",
+    "heading": "Mulai percakapan",
+    "intro": "Tersedia untuk rekayasa produk, arahan teknis, dan konsultasi.",
+    "emailLabel": "Email",
+    "locationLabel": "Lokasi",
+    "socialLabel": "Tautan lain",
+    "downloadCv": "Unduh CV",
+    "cvFallbackNote": "Diunduh dalam {{lang}} (salinan tersedia)",
+    "formName": "Nama",
+    "formNamePlaceholder": "Nama Anda",
+    "formEmail": "Email",
+    "formEmailPlaceholder": "anda@contoh.com",
+    "formSubject": "Subjek",
+    "formSubjectPlaceholder": "Diskusi proyek",
+    "formMessage": "Pesan",
+    "formMessagePlaceholder": "Ceritakan ruang lingkup, jadwal, atau konteks...",
+    "submit": "Kirim pesan",
+    "sending": "Mengirim...",
+    "success": "Pesan terkirim. Saya akan segera membalas.",
+    "error": "Gagal mengirim pesan. Silakan coba lagi.",
+    "validationError": "Mohon lengkapi semua kolom yang wajib diisi."
+  },
+  "footer": {
+    "backToTop": "Kembali ke atas",
+    "updated": "Diperbarui",
+    "rights": "Hak cipta dilindungi."
+  },
+  "notFound": {
+    "code": "404",
+    "kicker": "Galat / Tidak ditemukan",
+    "heading": "Halaman ini tidak ditemukan.",
+    "description": "Tautan mungkin sudah kedaluwarsa atau alamat salah diketik.",
+    "backHome": "Kembali ke portofolio"
+  },
+  "common": {
+    "loading": "Memuat portofolio...",
+    "loadErrorTitle": "Gagal memuat portofolio",
+    "loadErrorBody": "Terjadi kendala saat mengambil konten.",
+    "retry": "Coba lagi"
+  }
+}

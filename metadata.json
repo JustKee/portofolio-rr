@@ -1,0 +1,6 @@
+{
+  "name": "Marcus Osei — Personal Portfolio & CMS",
+  "description": "Minimalist personal portfolio with a hidden, self-hosted admin dashboard for managing all content, section ordering, CV uploads, SEO, and contact messages.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
