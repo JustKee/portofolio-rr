@@ -3,7 +3,14 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import jwt from 'jsonwebtoken';
 import { ZodError } from 'zod';
 import { AUTH_COOKIE_NAME, config, isValidBcryptHash } from './config.ts';
-import { db, getPublishedAt, touchPublishedAt } from './db.ts';
+import {
+  db,
+  getPublishedAt,
+  insertIgnoreRow,
+  nowIso,
+  touchPublishedAt,
+  upsertRow,
+} from './db.ts';
 import {
   getOrBuildPortfolioPdf,
   getOrBuildPortfolioPptx,
@@ -152,6 +159,15 @@ interface RawCvRow {
   uploaded_at: string;
 }
 
+interface RawSocialRow {
+  id: number;
+  platform: string;
+  label: string;
+  url: string;
+  icon: string;
+  sort_order: number;
+}
+
 interface AdminUserRow {
   id: number;
   username: string;
@@ -241,8 +257,8 @@ function formatSection(row: RawSectionRow) {
   };
 }
 
-function getCvMetadata(includeStats: boolean) {
-  const rows = db.prepare('SELECT * FROM cv_files').all() as RawCvRow[];
+async function getCvMetadata(includeStats: boolean) {
+  const rows = await db.queryAll<RawCvRow>('SELECT * FROM cv_files');
   const byLang: Record<Lang, RawCvRow | null> = { en: null, id: null };
   for (const row of rows) {
     if (resolvePrivateCvPath(row.stored_filename)) {
@@ -256,15 +272,15 @@ function getCvMetadata(includeStats: boolean) {
       return {
         lang: row.lang,
         original_filename: row.original_filename,
-        size_bytes: row.size_bytes,
+        size_bytes: Number(row.size_bytes),
         uploaded_at: row.uploaded_at,
       };
     }
     return {
       lang: row.lang,
       original_filename: row.original_filename,
-      size_bytes: row.size_bytes,
-      download_count: row.download_count,
+      size_bytes: Number(row.size_bytes),
+      download_count: Number(row.download_count),
       uploaded_at: row.uploaded_at,
     };
   };
@@ -275,79 +291,67 @@ function getCvMetadata(includeStats: boolean) {
   };
 }
 
-function getPortfolioSnapshot(includeHidden: boolean) {
-  const rawProfile = db.prepare('SELECT * FROM profile WHERE id = 1').get() as RawProfileRow;
-  const rawSeo = db.prepare('SELECT * FROM seo_settings WHERE id = 1').get() as RawSeoRow;
-  const sectionRows = db
-    .prepare(
+async function getPortfolioSnapshot(includeHidden: boolean) {
+  const [rawProfile, rawSeo, sectionRows] = await Promise.all([
+    db.queryOne<RawProfileRow>('SELECT * FROM profile WHERE id = 1'),
+    db.queryOne<RawSeoRow>('SELECT * FROM seo_settings WHERE id = 1'),
+    db.queryAll<RawSectionRow>(
       includeHidden
         ? 'SELECT * FROM sections ORDER BY sort_order ASC'
         : 'SELECT * FROM sections WHERE visible = 1 ORDER BY sort_order ASC'
-    )
-    .all() as RawSectionRow[];
+    ),
+  ]);
+
+  if (!rawProfile || !rawSeo) {
+    throw new Error('Portfolio database has not been seeded yet.');
+  }
 
   const sections = sectionRows.map(formatSection);
   const visibleSet = new Set(sections.map((s) => s.id));
   const shouldInclude = (id: string) => includeHidden || visibleSet.has(id);
 
-  const skills = shouldInclude('skills')
-    ? (db.prepare('SELECT * FROM skills ORDER BY sort_order ASC, id ASC').all() as RawSkillRow[]).map(
-        formatSkill
-      )
-    : [];
-
-  const projects = shouldInclude('projects')
-    ? (db.prepare('SELECT * FROM projects ORDER BY sort_order ASC, id DESC').all() as RawProjectRow[]).map(
-        formatProject
-      )
-    : [];
-
-  const experiences = shouldInclude('experience')
-    ? (
-        db.prepare('SELECT * FROM experiences ORDER BY sort_order ASC, id ASC').all() as RawExperienceRow[]
-      ).map(formatExperience)
-    : [];
-
-  const certifications = shouldInclude('certifications')
-    ? (
-        db
-          .prepare('SELECT * FROM certifications ORDER BY sort_order ASC, id ASC')
-          .all() as RawCertificationRow[]
-      ).map(formatCertification)
-    : [];
-
-  const social_links = db
-    .prepare('SELECT * FROM social_links ORDER BY sort_order ASC, id ASC')
-    .all() as Array<{
-    id: number;
-    platform: string;
-    label: string;
-    url: string;
-    icon: string;
-    sort_order: number;
-  }>;
+  const [skillRows, projectRows, expRows, certRows, social_links, cv_files, last_published_at] =
+    await Promise.all([
+      shouldInclude('skills')
+        ? db.queryAll<RawSkillRow>('SELECT * FROM skills ORDER BY sort_order ASC, id ASC')
+        : Promise.resolve([] as RawSkillRow[]),
+      shouldInclude('projects')
+        ? db.queryAll<RawProjectRow>('SELECT * FROM projects ORDER BY sort_order ASC, id DESC')
+        : Promise.resolve([] as RawProjectRow[]),
+      shouldInclude('experience')
+        ? db.queryAll<RawExperienceRow>('SELECT * FROM experiences ORDER BY sort_order ASC, id ASC')
+        : Promise.resolve([] as RawExperienceRow[]),
+      shouldInclude('certifications')
+        ? db.queryAll<RawCertificationRow>(
+            'SELECT * FROM certifications ORDER BY sort_order ASC, id ASC'
+          )
+        : Promise.resolve([] as RawCertificationRow[]),
+      db.queryAll<RawSocialRow>('SELECT * FROM social_links ORDER BY sort_order ASC, id ASC'),
+      getCvMetadata(includeHidden),
+      getPublishedAt(),
+    ]);
 
   return {
     profile: formatProfile(rawProfile),
     seo: formatSeo(rawSeo),
     sections,
-    skills,
-    projects,
-    experiences,
-    certifications,
+    skills: skillRows.map(formatSkill),
+    projects: projectRows.map(formatProject),
+    experiences: expRows.map(formatExperience),
+    certifications: certRows.map(formatCertification),
     social_links,
-    cv_files: getCvMetadata(includeHidden),
+    cv_files,
     max_cv_size_mb: config.maxCvSizeMb,
-    last_published_at: getPublishedAt(),
+    last_published_at,
   };
 }
 
-function getAdminCredentialState(): {
+async function getAdminCredentialState(): Promise<{
   source: 'env' | 'db' | 'none';
   username: string;
   passwordHash: string;
   envHashInvalid: boolean;
-} {
+}> {
   const hasRawEnvHash = config.adminPasswordHash.length > 0;
   if (hasRawEnvHash && isValidBcryptHash(config.adminPasswordHash)) {
     return {
@@ -358,9 +362,9 @@ function getAdminCredentialState(): {
     };
   }
   const envHashInvalid = hasRawEnvHash;
-  const row = db
-    .prepare('SELECT id, username, password_hash FROM admin_users WHERE id = 1')
-    .get() as AdminUserRow | undefined;
+  const row = await db.queryOne<AdminUserRow>(
+    'SELECT id, username, password_hash FROM admin_users WHERE id = 1'
+  );
   if (row) {
     return {
       source: 'db',
@@ -390,60 +394,68 @@ function handleValidationError(err: unknown, res: Response): boolean {
 export function createApiRouter(): Router {
   const router = Router();
 
-  router.get('/portfolio', (_req, res) => {
-    const snapshot = getPortfolioSnapshot(false);
-    res.setHeader('Cache-Control', 'no-cache');
-    res.json(snapshot);
+  router.get('/portfolio', async (_req, res) => {
+    try {
+      const snapshot = await getPortfolioSnapshot(false);
+      res.setHeader('Cache-Control', 'no-cache');
+      res.json(snapshot);
+    } catch (err) {
+      console.error('Failed to load portfolio:', err);
+      res.status(500).json({ error: 'Unable to load portfolio data.' });
+    }
   });
 
   // Stream language-matched CV PDF from private storage with fallback & download counter.
-  router.get('/cv', (req, res) => {
-    const requestedLang = normalizeLang(req.query.lang, 'en');
-    const fallbackLang: Lang = requestedLang === 'en' ? 'id' : 'en';
+  router.get('/cv', async (req, res) => {
+    try {
+      const requestedLang = normalizeLang(req.query.lang, 'en');
+      const fallbackLang: Lang = requestedLang === 'en' ? 'id' : 'en';
 
-    const primary = db
-      .prepare('SELECT * FROM cv_files WHERE lang = ?')
-      .get(requestedLang) as RawCvRow | undefined;
-    const secondary = db
-      .prepare('SELECT * FROM cv_files WHERE lang = ?')
-      .get(fallbackLang) as RawCvRow | undefined;
+      const [primary, secondary] = await Promise.all([
+        db.queryOne<RawCvRow>('SELECT * FROM cv_files WHERE lang = ?', [requestedLang]),
+        db.queryOne<RawCvRow>('SELECT * FROM cv_files WHERE lang = ?', [fallbackLang]),
+      ]);
 
-    const chosen =
-      (primary && resolvePrivateCvPath(primary.stored_filename) ? primary : null) ||
-      (secondary && resolvePrivateCvPath(secondary.stored_filename) ? secondary : null);
+      const chosen =
+        (primary && resolvePrivateCvPath(primary.stored_filename) ? primary : null) ||
+        (secondary && resolvePrivateCvPath(secondary.stored_filename) ? secondary : null);
 
-    if (!chosen) {
-      res.status(404).json({ error: 'No CV file has been uploaded yet.' });
-      return;
+      if (!chosen) {
+        res.status(404).json({ error: 'No CV file has been uploaded yet.' });
+        return;
+      }
+
+      const filePath = resolvePrivateCvPath(chosen.stored_filename);
+      if (!filePath) {
+        res.status(404).json({ error: 'CV file not found.' });
+        return;
+      }
+
+      await db.execute('UPDATE cv_files SET download_count = download_count + 1 WHERE lang = ?', [
+        chosen.lang,
+      ]);
+
+      const profileRow = await db.queryOne<{ name: string }>(
+        'SELECT name FROM profile WHERE id = 1'
+      );
+      const cleanName = `${sanitizeFileSlug(profileRow?.name || 'Resume')}-CV-${chosen.lang.toUpperCase()}.pdf`;
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Disposition', `attachment; filename="${cleanName}"`);
+      res.sendFile(filePath);
+    } catch (err) {
+      console.error('CV download failed:', err);
+      res.status(500).json({ error: 'Unable to download CV right now.' });
     }
-
-    const filePath = resolvePrivateCvPath(chosen.stored_filename);
-    if (!filePath) {
-      res.status(404).json({ error: 'CV file not found.' });
-      return;
-    }
-
-    db.prepare('UPDATE cv_files SET download_count = download_count + 1 WHERE lang = ?').run(
-      chosen.lang
-    );
-
-    const profileRow = db.prepare('SELECT name FROM profile WHERE id = 1').get() as
-      | { name: string }
-      | undefined;
-    const cleanName = `${sanitizeFileSlug(profileRow?.name || 'Resume')}-CV-${chosen.lang.toUpperCase()}.pdf`;
-
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Content-Disposition', `attachment; filename="${cleanName}"`);
-    res.sendFile(filePath);
   });
 
   // Rate-limited, cached PDF & Slides portfolio export endpoints.
   router.get('/export/pdf', exportRateLimiter, async (req, res) => {
     const lang = normalizeLang(req.query.lang, 'en');
     try {
-      const snapshot = getPortfolioSnapshot(false) as unknown as ExportPortfolioSnapshot;
+      const snapshot = (await getPortfolioSnapshot(false)) as unknown as ExportPortfolioSnapshot;
       const pdfBuffer = await getOrBuildPortfolioPdf(snapshot, lang);
       const filename = `${sanitizeFileSlug(snapshot.profile.name)}-Portfolio-${lang.toUpperCase()}.pdf`;
 
@@ -461,7 +473,7 @@ export function createApiRouter(): Router {
   router.get('/export/slides', exportRateLimiter, async (req, res) => {
     const lang = normalizeLang(req.query.lang, 'en');
     try {
-      const snapshot = getPortfolioSnapshot(false) as unknown as ExportPortfolioSnapshot;
+      const snapshot = (await getPortfolioSnapshot(false)) as unknown as ExportPortfolioSnapshot;
       const pptxBuffer = await getOrBuildPortfolioPptx(snapshot, lang);
       const filename = `${sanitizeFileSlug(snapshot.profile.name)}-Portfolio-${lang.toUpperCase()}.pptx`;
 
@@ -479,7 +491,7 @@ export function createApiRouter(): Router {
     }
   });
 
-  router.post('/contact', contactRateLimiter, (req, res) => {
+  router.post('/contact', contactRateLimiter, async (req, res) => {
     try {
       const parsed = contactMessageSchema.parse(req.body);
       if (parsed.website && parsed.website.trim().length > 0) {
@@ -487,15 +499,14 @@ export function createApiRouter(): Router {
         return;
       }
 
-      const result = db
-        .prepare(
-          'INSERT INTO messages (name, email, subject, body, is_read) VALUES (?, ?, ?, ?, 0)'
-        )
-        .run(parsed.name, parsed.email, parsed.subject, parsed.body);
+      const result = await db.execute(
+        'INSERT INTO messages (name, email, subject, body, is_read, created_at) VALUES (?, ?, ?, ?, 0, ?)',
+        [parsed.name, parsed.email, parsed.subject, parsed.body, nowIso()]
+      );
 
       res.status(201).json({
         ok: true,
-        id: Number(result.lastInsertRowid),
+        id: Number(result.insertId),
         message: 'Thank you. Your message has been delivered.',
       });
     } catch (err) {
@@ -524,60 +535,68 @@ export function createApiRouter(): Router {
     res.json({ csrfToken });
   });
 
-  adminRouter.get('/auth/status', (req, res) => {
-    const csrfToken = ensureCsrfToken(req, res);
-    const credState = getAdminCredentialState();
-    const configured = credState.source !== 'none';
+  adminRouter.get('/auth/status', async (req, res) => {
+    try {
+      const csrfToken = ensureCsrfToken(req, res);
+      const credState = await getAdminCredentialState();
+      const configured = credState.source !== 'none';
 
-    const token = req.cookies?.[AUTH_COOKIE_NAME];
-    if (typeof token === 'string' && token) {
-      try {
-        const decoded = jwt.verify(token, config.jwtSecret, {
-          algorithms: ['HS256'],
-        }) as { sub?: string; role?: string; exp?: number };
-        if (decoded.role === 'admin' && decoded.sub) {
-          res.json({
-            configured,
-            source: credState.source,
-            envHashInvalid: credState.envHashInvalid,
-            authenticated: true,
-            username: decoded.sub,
-            expiresAt: decoded.exp ? decoded.exp * 1000 : null,
-            csrfToken,
-          });
-          return;
+      const token = req.cookies?.[AUTH_COOKIE_NAME];
+      if (typeof token === 'string' && token) {
+        try {
+          const decoded = jwt.verify(token, config.jwtSecret, {
+            algorithms: ['HS256'],
+          }) as { sub?: string; role?: string; exp?: number };
+          if (decoded.role === 'admin' && decoded.sub) {
+            res.json({
+              configured,
+              source: credState.source,
+              envHashInvalid: credState.envHashInvalid,
+              authenticated: true,
+              username: decoded.sub,
+              expiresAt: decoded.exp ? decoded.exp * 1000 : null,
+              csrfToken,
+            });
+            return;
+          }
+        } catch {
+          clearSessionCookie(req, res);
         }
-      } catch {
-        clearSessionCookie(req, res);
       }
-    }
 
-    res.json({
-      configured,
-      source: credState.source,
-      envHashInvalid: credState.envHashInvalid,
-      authenticated: false,
-      username: null,
-      expiresAt: null,
-      csrfToken,
-    });
+      res.json({
+        configured,
+        source: credState.source,
+        envHashInvalid: credState.envHashInvalid,
+        authenticated: false,
+        username: null,
+        expiresAt: null,
+        csrfToken,
+      });
+    } catch (err) {
+      console.error('Auth status check failed:', err);
+      res.status(500).json({ error: 'Unable to verify authentication status.' });
+    }
   });
 
   adminRouter.post('/auth/setup', loginRateLimiter, requireCsrf, async (req, res) => {
     try {
-      const credState = getAdminCredentialState();
+      const credState = await getAdminCredentialState();
       if (credState.source !== 'none') {
         res.status(409).json({ error: 'Admin account is already configured.' });
         return;
       }
       const parsed = setupAdminSchema.parse(req.body);
       const hash = await bcrypt.hash(parsed.password, 12);
+      const now = nowIso();
 
-      const inserted = db
-        .prepare(
-          'INSERT OR IGNORE INTO admin_users (id, username, password_hash) VALUES (1, ?, ?)'
-        )
-        .run(parsed.username, hash);
+      const inserted = await insertIgnoreRow(db, 'admin_users', {
+        id: 1,
+        username: parsed.username,
+        password_hash: hash,
+        created_at: now,
+        updated_at: now,
+      });
 
       if (inserted.changes === 0) {
         res.status(409).json({ error: 'Admin account is already configured.' });
@@ -609,7 +628,7 @@ export function createApiRouter(): Router {
         return;
       }
 
-      const credState = getAdminCredentialState();
+      const credState = await getAdminCredentialState();
       if (credState.source === 'none') {
         res.status(400).json({ error: 'Admin account has not been initialized yet.' });
         return;
@@ -659,172 +678,201 @@ export function createApiRouter(): Router {
   adminRouter.use(requireAdminAuth);
   adminRouter.use(requireCsrf);
 
-  adminRouter.get('/portfolio', (_req, res) => {
-    const snapshot = getPortfolioSnapshot(true);
-    const unreadCount = (
-      db.prepare('SELECT COUNT(*) as c FROM messages WHERE is_read = 0').get() as { c: number }
-    ).c;
-    res.json({ ...snapshot, unread_messages: unreadCount });
+  adminRouter.get('/portfolio', async (_req, res) => {
+    try {
+      const [snapshot, unreadRow] = await Promise.all([
+        getPortfolioSnapshot(true),
+        db.queryOne<{ c: number | string }>('SELECT COUNT(*) as c FROM messages WHERE is_read = 0'),
+      ]);
+      res.json({ ...snapshot, unread_messages: Number(unreadRow?.c ?? 0) });
+    } catch (err) {
+      console.error('Failed to load admin portfolio:', err);
+      res.status(500).json({ error: 'Failed to load workspace data.' });
+    }
   });
 
-  adminRouter.post('/publish', (_req, res) => {
-    const publishedAt = touchPublishedAt();
-    res.json({ ok: true, last_published_at: publishedAt });
+  adminRouter.post('/publish', async (_req, res) => {
+    try {
+      const publishedAt = await touchPublishedAt();
+      res.json({ ok: true, last_published_at: publishedAt });
+    } catch (err) {
+      console.error('Publish failed:', err);
+      res.status(500).json({ error: 'Failed to publish changes.' });
+    }
   });
 
-  adminRouter.put('/profile', (req, res) => {
+  adminRouter.put('/profile', async (req, res) => {
     try {
       const data = profileSchema.parse(req.body);
-      db.prepare(`
-        UPDATE profile SET
+      await db.execute(
+        `UPDATE profile SET
           name = ?, headline = ?, tagline = ?, bio = ?, secondary_bio = ?,
           location = ?, email = ?, availability = ?, years_experience = ?,
-          projects_shipped = ?, photo_url = ?, updated_at = datetime('now')
-        WHERE id = 1
-      `).run(
-        data.name,
-        serializeLocalized(data.headline),
-        serializeLocalized(data.tagline),
-        serializeLocalized(data.bio),
-        serializeLocalized(data.secondary_bio),
-        data.location,
-        data.email,
-        serializeLocalized(data.availability),
-        data.years_experience,
-        data.projects_shipped,
-        data.photo_url
+          projects_shipped = ?, photo_url = ?, updated_at = ?
+        WHERE id = 1`,
+        [
+          data.name,
+          serializeLocalized(data.headline),
+          serializeLocalized(data.tagline),
+          serializeLocalized(data.bio),
+          serializeLocalized(data.secondary_bio),
+          data.location,
+          data.email,
+          serializeLocalized(data.availability),
+          data.years_experience,
+          data.projects_shipped,
+          data.photo_url,
+          nowIso(),
+        ]
       );
-      const updated = db.prepare('SELECT * FROM profile WHERE id = 1').get() as RawProfileRow;
-      res.json({ profile: formatProfile(updated), last_published_at: touchPublishedAt() });
+      const updated = await db.queryOne<RawProfileRow>('SELECT * FROM profile WHERE id = 1');
+      if (!updated) {
+        res.status(404).json({ error: 'Profile not found.' });
+        return;
+      }
+      res.json({ profile: formatProfile(updated), last_published_at: await touchPublishedAt() });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to update profile.' });
     }
   });
 
-  adminRouter.put('/seo', (req, res) => {
+  adminRouter.put('/seo', async (req, res) => {
     try {
       const data = seoSchema.parse(req.body);
-      db.prepare(`
-        UPDATE seo_settings SET
-          title = ?, description = ?, og_image_url = ?, updated_at = datetime('now')
-        WHERE id = 1
-      `).run(
-        serializeLocalized(data.title),
-        serializeLocalized(data.description),
-        data.og_image_url
+      await db.execute(
+        `UPDATE seo_settings SET
+          title = ?, description = ?, og_image_url = ?, updated_at = ?
+        WHERE id = 1`,
+        [
+          serializeLocalized(data.title),
+          serializeLocalized(data.description),
+          data.og_image_url,
+          nowIso(),
+        ]
       );
-      const updated = db.prepare('SELECT * FROM seo_settings WHERE id = 1').get() as RawSeoRow;
-      res.json({ seo: formatSeo(updated), last_published_at: touchPublishedAt() });
+      const updated = await db.queryOne<RawSeoRow>('SELECT * FROM seo_settings WHERE id = 1');
+      if (!updated) {
+        res.status(404).json({ error: 'SEO settings not found.' });
+        return;
+      }
+      res.json({ seo: formatSeo(updated), last_published_at: await touchPublishedAt() });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to update SEO settings.' });
     }
   });
 
-  adminRouter.put('/sections', (req, res) => {
+  adminRouter.put('/sections', async (req, res) => {
     try {
       const { sections } = sectionsUpdateSchema.parse(req.body);
-      const stmt = db.prepare(
-        'UPDATE sections SET label = ?, visible = ?, sort_order = ? WHERE id = ?'
-      );
-      const tx = db.transaction(() => {
+      await db.transaction(async (tx) => {
         for (const s of sections) {
-          stmt.run(serializeLocalized(s.label), s.visible ? 1 : 0, s.sort_order, s.id);
+          await tx.execute(
+            'UPDATE sections SET label = ?, visible = ?, sort_order = ? WHERE id = ?',
+            [serializeLocalized(s.label), s.visible ? 1 : 0, s.sort_order, s.id]
+          );
         }
       });
-      tx();
       const updated = (
-        db.prepare('SELECT * FROM sections ORDER BY sort_order ASC').all() as RawSectionRow[]
+        await db.queryAll<RawSectionRow>('SELECT * FROM sections ORDER BY sort_order ASC')
       ).map(formatSection);
-      res.json({ sections: updated, last_published_at: touchPublishedAt() });
+      res.json({ sections: updated, last_published_at: await touchPublishedAt() });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to update sections.' });
     }
   });
 
-  adminRouter.post('/skills', (req, res) => {
+  adminRouter.post('/skills', async (req, res) => {
     try {
       const data = skillSchema.parse(req.body);
-      const maxOrder = (
-        db.prepare('SELECT COALESCE(MAX(sort_order), -1) as m FROM skills').get() as { m: number }
-      ).m;
-      const result = db
-        .prepare(
-          'INSERT INTO skills (name, category, level, icon, sort_order) VALUES (?, ?, ?, ?, ?)'
-        )
-        .run(
+      const maxRow = await db.queryOne<{ m: number | string }>(
+        'SELECT COALESCE(MAX(sort_order), -1) as m FROM skills'
+      );
+      const maxOrder = Number(maxRow?.m ?? -1);
+      const result = await db.execute(
+        'INSERT INTO skills (name, category, level, icon, sort_order) VALUES (?, ?, ?, ?, ?)',
+        [
           data.name,
           serializeLocalized(data.category),
           serializeLocalized(data.level),
           data.icon || 'Code2',
-          data.sort_order ?? maxOrder + 1
-        );
-      const item = db
-        .prepare('SELECT * FROM skills WHERE id = ?')
-        .get(result.lastInsertRowid) as RawSkillRow;
-      res.status(201).json({ skill: formatSkill(item), last_published_at: touchPublishedAt() });
+          data.sort_order ?? maxOrder + 1,
+        ]
+      );
+      const item = await db.queryOne<RawSkillRow>('SELECT * FROM skills WHERE id = ?', [
+        result.insertId,
+      ]);
+      if (!item) {
+        res.status(500).json({ error: 'Failed to load created skill.' });
+        return;
+      }
+      res.status(201).json({ skill: formatSkill(item), last_published_at: await touchPublishedAt() });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to create skill.' });
     }
   });
 
-  adminRouter.put('/skills/:id', (req, res) => {
+  adminRouter.put('/skills/:id', async (req, res) => {
     try {
       const id = idParamSchema.parse(req.params.id);
       const data = skillSchema.parse(req.body);
-      const info = db
-        .prepare('UPDATE skills SET name = ?, category = ?, level = ?, icon = ? WHERE id = ?')
-        .run(
+      const info = await db.execute(
+        'UPDATE skills SET name = ?, category = ?, level = ?, icon = ? WHERE id = ?',
+        [
           data.name,
           serializeLocalized(data.category),
           serializeLocalized(data.level),
           data.icon || 'Code2',
-          id
-        );
+          id,
+        ]
+      );
       if (info.changes === 0) {
         res.status(404).json({ error: 'Skill not found.' });
         return;
       }
-      const item = db.prepare('SELECT * FROM skills WHERE id = ?').get(id) as RawSkillRow;
-      res.json({ skill: formatSkill(item), last_published_at: touchPublishedAt() });
+      const item = await db.queryOne<RawSkillRow>('SELECT * FROM skills WHERE id = ?', [id]);
+      if (!item) {
+        res.status(404).json({ error: 'Skill not found.' });
+        return;
+      }
+      res.json({ skill: formatSkill(item), last_published_at: await touchPublishedAt() });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to update skill.' });
     }
   });
 
-  adminRouter.delete('/skills/:id', (req, res) => {
+  adminRouter.delete('/skills/:id', async (req, res) => {
     try {
       const id = idParamSchema.parse(req.params.id);
-      const info = db.prepare('DELETE FROM skills WHERE id = ?').run(id);
+      const info = await db.execute('DELETE FROM skills WHERE id = ?', [id]);
       if (info.changes === 0) {
         res.status(404).json({ error: 'Skill not found.' });
         return;
       }
-      res.json({ ok: true, last_published_at: touchPublishedAt() });
+      res.json({ ok: true, last_published_at: await touchPublishedAt() });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to delete skill.' });
     }
   });
 
-  adminRouter.post('/projects', (req, res) => {
+  adminRouter.post('/projects', async (req, res) => {
     try {
       const data = projectSchema.parse(req.body);
-      const maxOrder = (
-        db.prepare('SELECT COALESCE(MAX(sort_order), -1) as m FROM projects').get() as { m: number }
-      ).m;
-      const result = db
-        .prepare(`
-          INSERT INTO projects (
-            title, summary, description, category, tech_tags, thumbnail_url,
-            live_url, repo_url, year, featured, sort_order
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `)
-        .run(
+      const maxRow = await db.queryOne<{ m: number | string }>(
+        'SELECT COALESCE(MAX(sort_order), -1) as m FROM projects'
+      );
+      const maxOrder = Number(maxRow?.m ?? -1);
+      const result = await db.execute(
+        `INSERT INTO projects (
+          title, summary, description, category, tech_tags, thumbnail_url,
+          live_url, repo_url, year, featured, sort_order
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
           serializeLocalized(data.title),
           serializeLocalized(data.summary),
           serializeLocalized(data.description),
@@ -835,48 +883,56 @@ export function createApiRouter(): Router {
           data.repo_url,
           data.year || new Date().getFullYear().toString(),
           data.featured ? 1 : 0,
-          data.sort_order ?? maxOrder + 1
-        );
-      const row = db
-        .prepare('SELECT * FROM projects WHERE id = ?')
-        .get(result.lastInsertRowid) as RawProjectRow;
-      res.status(201).json({ project: formatProject(row), last_published_at: touchPublishedAt() });
+          data.sort_order ?? maxOrder + 1,
+        ]
+      );
+      const row = await db.queryOne<RawProjectRow>('SELECT * FROM projects WHERE id = ?', [
+        result.insertId,
+      ]);
+      if (!row) {
+        res.status(500).json({ error: 'Failed to load created project.' });
+        return;
+      }
+      res
+        .status(201)
+        .json({ project: formatProject(row), last_published_at: await touchPublishedAt() });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to create project.' });
     }
   });
 
-  adminRouter.put('/projects/reorder', (req, res) => {
+  adminRouter.put('/projects/reorder', async (req, res) => {
     try {
       const { ids } = reorderIdsSchema.parse(req.body);
-      const stmt = db.prepare('UPDATE projects SET sort_order = ? WHERE id = ?');
-      const tx = db.transaction(() => {
-        ids.forEach((id, idx) => stmt.run(idx, id));
+      await db.transaction(async (tx) => {
+        for (let idx = 0; idx < ids.length; idx += 1) {
+          await tx.execute('UPDATE projects SET sort_order = ? WHERE id = ?', [idx, ids[idx]]);
+        }
       });
-      tx();
-      const rows = db
-        .prepare('SELECT * FROM projects ORDER BY sort_order ASC, id DESC')
-        .all() as RawProjectRow[];
-      res.json({ projects: rows.map(formatProject), last_published_at: touchPublishedAt() });
+      const rows = await db.queryAll<RawProjectRow>(
+        'SELECT * FROM projects ORDER BY sort_order ASC, id DESC'
+      );
+      res.json({
+        projects: rows.map(formatProject),
+        last_published_at: await touchPublishedAt(),
+      });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to reorder projects.' });
     }
   });
 
-  adminRouter.put('/projects/:id', (req, res) => {
+  adminRouter.put('/projects/:id', async (req, res) => {
     try {
       const id = idParamSchema.parse(req.params.id);
       const data = projectSchema.parse(req.body);
-      const info = db
-        .prepare(`
-          UPDATE projects SET
-            title = ?, summary = ?, description = ?, category = ?, tech_tags = ?,
-            thumbnail_url = ?, live_url = ?, repo_url = ?, year = ?, featured = ?
-          WHERE id = ?
-        `)
-        .run(
+      const info = await db.execute(
+        `UPDATE projects SET
+          title = ?, summary = ?, description = ?, category = ?, tech_tags = ?,
+          thumbnail_url = ?, live_url = ?, repo_url = ?, year = ?, featured = ?
+        WHERE id = ?`,
+        [
           serializeLocalized(data.title),
           serializeLocalized(data.summary),
           serializeLocalized(data.description),
@@ -887,52 +943,57 @@ export function createApiRouter(): Router {
           data.repo_url,
           data.year,
           data.featured ? 1 : 0,
-          id
-        );
+          id,
+        ]
+      );
       if (info.changes === 0) {
         res.status(404).json({ error: 'Project not found.' });
         return;
       }
-      const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(id) as RawProjectRow;
-      res.json({ project: formatProject(row), last_published_at: touchPublishedAt() });
+      const row = await db.queryOne<RawProjectRow>('SELECT * FROM projects WHERE id = ?', [id]);
+      if (!row) {
+        res.status(404).json({ error: 'Project not found.' });
+        return;
+      }
+      res.json({ project: formatProject(row), last_published_at: await touchPublishedAt() });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to update project.' });
     }
   });
 
-  adminRouter.delete('/projects/:id', (req, res) => {
+  adminRouter.delete('/projects/:id', async (req, res) => {
     try {
       const id = idParamSchema.parse(req.params.id);
-      const existing = db
-        .prepare('SELECT thumbnail_url FROM projects WHERE id = ?')
-        .get(id) as { thumbnail_url: string } | undefined;
+      const existing = await db.queryOne<{ thumbnail_url: string }>(
+        'SELECT thumbnail_url FROM projects WHERE id = ?',
+        [id]
+      );
       if (!existing) {
         res.status(404).json({ error: 'Project not found.' });
         return;
       }
-      db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+      await db.execute('DELETE FROM projects WHERE id = ?', [id]);
       removeUploadIfExists(existing.thumbnail_url);
-      res.json({ ok: true, last_published_at: touchPublishedAt() });
+      res.json({ ok: true, last_published_at: await touchPublishedAt() });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to delete project.' });
     }
   });
 
-  adminRouter.post('/experiences', (req, res) => {
+  adminRouter.post('/experiences', async (req, res) => {
     try {
       const data = experienceSchema.parse(req.body);
-      const maxOrder = (
-        db.prepare('SELECT COALESCE(MAX(sort_order), -1) as m FROM experiences').get() as { m: number }
-      ).m;
-      const result = db
-        .prepare(`
-          INSERT INTO experiences (
-            type, role, organization, location, start_date, end_date, description, sort_order
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `)
-        .run(
+      const maxRow = await db.queryOne<{ m: number | string }>(
+        'SELECT COALESCE(MAX(sort_order), -1) as m FROM experiences'
+      );
+      const maxOrder = Number(maxRow?.m ?? -1);
+      const result = await db.execute(
+        `INSERT INTO experiences (
+          type, role, organization, location, start_date, end_date, description, sort_order
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
           data.type,
           serializeLocalized(data.role),
           data.organization,
@@ -940,32 +1001,36 @@ export function createApiRouter(): Router {
           data.start_date,
           serializeLocalized(data.end_date),
           serializeLocalized(data.description),
-          data.sort_order ?? maxOrder + 1
-        );
-      const item = db
-        .prepare('SELECT * FROM experiences WHERE id = ?')
-        .get(result.lastInsertRowid) as RawExperienceRow;
-      res
-        .status(201)
-        .json({ experience: formatExperience(item), last_published_at: touchPublishedAt() });
+          data.sort_order ?? maxOrder + 1,
+        ]
+      );
+      const item = await db.queryOne<RawExperienceRow>('SELECT * FROM experiences WHERE id = ?', [
+        result.insertId,
+      ]);
+      if (!item) {
+        res.status(500).json({ error: 'Failed to load created entry.' });
+        return;
+      }
+      res.status(201).json({
+        experience: formatExperience(item),
+        last_published_at: await touchPublishedAt(),
+      });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to create entry.' });
     }
   });
 
-  adminRouter.put('/experiences/:id', (req, res) => {
+  adminRouter.put('/experiences/:id', async (req, res) => {
     try {
       const id = idParamSchema.parse(req.params.id);
       const data = experienceSchema.parse(req.body);
-      const info = db
-        .prepare(`
-          UPDATE experiences SET
-            type = ?, role = ?, organization = ?, location = ?,
-            start_date = ?, end_date = ?, description = ?
-          WHERE id = ?
-        `)
-        .run(
+      const info = await db.execute(
+        `UPDATE experiences SET
+          type = ?, role = ?, organization = ?, location = ?,
+          start_date = ?, end_date = ?, description = ?
+        WHERE id = ?`,
+        [
           data.type,
           serializeLocalized(data.role),
           data.organization,
@@ -973,66 +1038,77 @@ export function createApiRouter(): Router {
           data.start_date,
           serializeLocalized(data.end_date),
           serializeLocalized(data.description),
-          id
-        );
+          id,
+        ]
+      );
       if (info.changes === 0) {
         res.status(404).json({ error: 'Entry not found.' });
         return;
       }
-      const item = db
-        .prepare('SELECT * FROM experiences WHERE id = ?')
-        .get(id) as RawExperienceRow;
-      res.json({ experience: formatExperience(item), last_published_at: touchPublishedAt() });
+      const item = await db.queryOne<RawExperienceRow>('SELECT * FROM experiences WHERE id = ?', [
+        id,
+      ]);
+      if (!item) {
+        res.status(404).json({ error: 'Entry not found.' });
+        return;
+      }
+      res.json({
+        experience: formatExperience(item),
+        last_published_at: await touchPublishedAt(),
+      });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to update entry.' });
     }
   });
 
-  adminRouter.delete('/experiences/:id', (req, res) => {
+  adminRouter.delete('/experiences/:id', async (req, res) => {
     try {
       const id = idParamSchema.parse(req.params.id);
-      const info = db.prepare('DELETE FROM experiences WHERE id = ?').run(id);
+      const info = await db.execute('DELETE FROM experiences WHERE id = ?', [id]);
       if (info.changes === 0) {
         res.status(404).json({ error: 'Entry not found.' });
         return;
       }
-      res.json({ ok: true, last_published_at: touchPublishedAt() });
+      res.json({ ok: true, last_published_at: await touchPublishedAt() });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to delete entry.' });
     }
   });
 
-  adminRouter.post('/certifications', (req, res) => {
+  adminRouter.post('/certifications', async (req, res) => {
     try {
       const data = certificationSchema.parse(req.body);
-      const maxOrder = (
-        db.prepare('SELECT COALESCE(MAX(sort_order), -1) as m FROM certifications').get() as {
-          m: number;
-        }
-      ).m;
-      const result = db
-        .prepare(`
-          INSERT INTO certifications (
-            title, issuer, issue_date, credential_id, credential_url, notes, sort_order
-          ) VALUES (?, ?, ?, ?, ?, ?, ?)
-        `)
-        .run(
+      const maxRow = await db.queryOne<{ m: number | string }>(
+        'SELECT COALESCE(MAX(sort_order), -1) as m FROM certifications'
+      );
+      const maxOrder = Number(maxRow?.m ?? -1);
+      const result = await db.execute(
+        `INSERT INTO certifications (
+          title, issuer, issue_date, credential_id, credential_url, notes, sort_order
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
           serializeLocalized(data.title),
           data.issuer,
           data.issue_date,
           data.credential_id,
           data.credential_url,
           serializeLocalized(data.notes),
-          data.sort_order ?? maxOrder + 1
-        );
-      const item = db
-        .prepare('SELECT * FROM certifications WHERE id = ?')
-        .get(result.lastInsertRowid) as RawCertificationRow;
+          data.sort_order ?? maxOrder + 1,
+        ]
+      );
+      const item = await db.queryOne<RawCertificationRow>(
+        'SELECT * FROM certifications WHERE id = ?',
+        [result.insertId]
+      );
+      if (!item) {
+        res.status(500).json({ error: 'Failed to load created certification.' });
+        return;
+      }
       res.status(201).json({
         certification: formatCertification(item),
-        last_published_at: touchPublishedAt(),
+        last_published_at: await touchPublishedAt(),
       });
     } catch (err) {
       if (handleValidationError(err, res)) return;
@@ -1040,35 +1116,39 @@ export function createApiRouter(): Router {
     }
   });
 
-  adminRouter.put('/certifications/:id', (req, res) => {
+  adminRouter.put('/certifications/:id', async (req, res) => {
     try {
       const id = idParamSchema.parse(req.params.id);
       const data = certificationSchema.parse(req.body);
-      const info = db
-        .prepare(`
-          UPDATE certifications SET
-            title = ?, issuer = ?, issue_date = ?, credential_id = ?, credential_url = ?, notes = ?
-          WHERE id = ?
-        `)
-        .run(
+      const info = await db.execute(
+        `UPDATE certifications SET
+          title = ?, issuer = ?, issue_date = ?, credential_id = ?, credential_url = ?, notes = ?
+        WHERE id = ?`,
+        [
           serializeLocalized(data.title),
           data.issuer,
           data.issue_date,
           data.credential_id,
           data.credential_url,
           serializeLocalized(data.notes),
-          id
-        );
+          id,
+        ]
+      );
       if (info.changes === 0) {
         res.status(404).json({ error: 'Certification not found.' });
         return;
       }
-      const item = db
-        .prepare('SELECT * FROM certifications WHERE id = ?')
-        .get(id) as RawCertificationRow;
+      const item = await db.queryOne<RawCertificationRow>(
+        'SELECT * FROM certifications WHERE id = ?',
+        [id]
+      );
+      if (!item) {
+        res.status(404).json({ error: 'Certification not found.' });
+        return;
+      }
       res.json({
         certification: formatCertification(item),
-        last_published_at: touchPublishedAt(),
+        last_published_at: await touchPublishedAt(),
       });
     } catch (err) {
       if (handleValidationError(err, res)) return;
@@ -1076,105 +1156,114 @@ export function createApiRouter(): Router {
     }
   });
 
-  adminRouter.delete('/certifications/:id', (req, res) => {
+  adminRouter.delete('/certifications/:id', async (req, res) => {
     try {
       const id = idParamSchema.parse(req.params.id);
-      const info = db.prepare('DELETE FROM certifications WHERE id = ?').run(id);
+      const info = await db.execute('DELETE FROM certifications WHERE id = ?', [id]);
       if (info.changes === 0) {
         res.status(404).json({ error: 'Certification not found.' });
         return;
       }
-      res.json({ ok: true, last_published_at: touchPublishedAt() });
+      res.json({ ok: true, last_published_at: await touchPublishedAt() });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to delete certification.' });
     }
   });
 
-  adminRouter.post('/socials', (req, res) => {
+  adminRouter.post('/socials', async (req, res) => {
     try {
       const data = socialLinkSchema.parse(req.body);
-      const maxOrder = (
-        db.prepare('SELECT COALESCE(MAX(sort_order), -1) as m FROM social_links').get() as {
-          m: number;
-        }
-      ).m;
-      const result = db
-        .prepare(
-          'INSERT INTO social_links (platform, label, url, icon, sort_order) VALUES (?, ?, ?, ?, ?)'
-        )
-        .run(
+      const maxRow = await db.queryOne<{ m: number | string }>(
+        'SELECT COALESCE(MAX(sort_order), -1) as m FROM social_links'
+      );
+      const maxOrder = Number(maxRow?.m ?? -1);
+      const result = await db.execute(
+        'INSERT INTO social_links (platform, label, url, icon, sort_order) VALUES (?, ?, ?, ?, ?)',
+        [
           data.platform,
           data.label,
           data.url,
           data.icon || 'Globe',
-          data.sort_order ?? maxOrder + 1
-        );
-      const item = db
-        .prepare('SELECT * FROM social_links WHERE id = ?')
-        .get(result.lastInsertRowid);
-      res.status(201).json({ social: item, last_published_at: touchPublishedAt() });
+          data.sort_order ?? maxOrder + 1,
+        ]
+      );
+      const item = await db.queryOne<RawSocialRow>('SELECT * FROM social_links WHERE id = ?', [
+        result.insertId,
+      ]);
+      res.status(201).json({ social: item, last_published_at: await touchPublishedAt() });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to create social link.' });
     }
   });
 
-  adminRouter.put('/socials/:id', (req, res) => {
+  adminRouter.put('/socials/:id', async (req, res) => {
     try {
       const id = idParamSchema.parse(req.params.id);
       const data = socialLinkSchema.parse(req.body);
-      const info = db
-        .prepare('UPDATE social_links SET platform = ?, label = ?, url = ?, icon = ? WHERE id = ?')
-        .run(data.platform, data.label, data.url, data.icon || 'Globe', id);
+      const info = await db.execute(
+        'UPDATE social_links SET platform = ?, label = ?, url = ?, icon = ? WHERE id = ?',
+        [data.platform, data.label, data.url, data.icon || 'Globe', id]
+      );
       if (info.changes === 0) {
         res.status(404).json({ error: 'Social link not found.' });
         return;
       }
-      const item = db.prepare('SELECT * FROM social_links WHERE id = ?').get(id);
-      res.json({ social: item, last_published_at: touchPublishedAt() });
+      const item = await db.queryOne<RawSocialRow>('SELECT * FROM social_links WHERE id = ?', [id]);
+      res.json({ social: item, last_published_at: await touchPublishedAt() });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to update social link.' });
     }
   });
 
-  adminRouter.delete('/socials/:id', (req, res) => {
+  adminRouter.delete('/socials/:id', async (req, res) => {
     try {
       const id = idParamSchema.parse(req.params.id);
-      const info = db.prepare('DELETE FROM social_links WHERE id = ?').run(id);
+      const info = await db.execute('DELETE FROM social_links WHERE id = ?', [id]);
       if (info.changes === 0) {
         res.status(404).json({ error: 'Social link not found.' });
         return;
       }
-      res.json({ ok: true, last_published_at: touchPublishedAt() });
+      res.json({ ok: true, last_published_at: await touchPublishedAt() });
     } catch (err) {
       if (handleValidationError(err, res)) return;
       res.status(500).json({ error: 'Failed to delete social link.' });
     }
   });
 
-  adminRouter.get('/messages', (_req, res) => {
-    const rows = db
-      .prepare('SELECT * FROM messages ORDER BY created_at DESC, id DESC')
-      .all() as RawMessageRow[];
-    res.json({
-      messages: rows.map((m) => ({ ...m, is_read: Boolean(m.is_read) })),
-    });
+  adminRouter.get('/messages', async (_req, res) => {
+    try {
+      const rows = await db.queryAll<RawMessageRow>(
+        'SELECT * FROM messages ORDER BY created_at DESC, id DESC'
+      );
+      res.json({
+        messages: rows.map((m) => ({ ...m, is_read: Boolean(m.is_read) })),
+      });
+    } catch (err) {
+      console.error('Failed to load messages:', err);
+      res.status(500).json({ error: 'Failed to load messages.' });
+    }
   });
 
-  adminRouter.patch('/messages/:id', (req, res) => {
+  adminRouter.patch('/messages/:id', async (req, res) => {
     try {
       const id = idParamSchema.parse(req.params.id);
       const { is_read } = messageReadSchema.parse(req.body);
-      const info = db
-        .prepare('UPDATE messages SET is_read = ? WHERE id = ?')
-        .run(is_read ? 1 : 0, id);
+      const info = await db.execute('UPDATE messages SET is_read = ? WHERE id = ?', [
+        is_read ? 1 : 0,
+        id,
+      ]);
       if (info.changes === 0) {
         res.status(404).json({ error: 'Message not found.' });
         return;
       }
-      const row = db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as RawMessageRow;
+      const row = await db.queryOne<RawMessageRow>('SELECT * FROM messages WHERE id = ?', [id]);
+      if (!row) {
+        res.status(404).json({ error: 'Message not found.' });
+        return;
+      }
       res.json({ message: { ...row, is_read: Boolean(row.is_read) } });
     } catch (err) {
       if (handleValidationError(err, res)) return;
@@ -1182,10 +1271,10 @@ export function createApiRouter(): Router {
     }
   });
 
-  adminRouter.delete('/messages/:id', (req, res) => {
+  adminRouter.delete('/messages/:id', async (req, res) => {
     try {
       const id = idParamSchema.parse(req.params.id);
-      const info = db.prepare('DELETE FROM messages WHERE id = ?').run(id);
+      const info = await db.execute('DELETE FROM messages WHERE id = ?', [id]);
       if (info.changes === 0) {
         res.status(404).json({ error: 'Message not found.' });
         return;
@@ -1219,31 +1308,41 @@ export function createApiRouter(): Router {
   });
 
   // Dedicated per-language private CV management routes.
-  adminRouter.get('/cv', (_req, res) => {
-    res.json({ cv_files: getCvMetadata(true), max_cv_size_mb: config.maxCvSizeMb });
+  adminRouter.get('/cv', async (_req, res) => {
+    try {
+      res.json({ cv_files: await getCvMetadata(true), max_cv_size_mb: config.maxCvSizeMb });
+    } catch (err) {
+      console.error('Failed to list CV files:', err);
+      res.status(500).json({ error: 'Failed to load CV metadata.' });
+    }
   });
 
-  adminRouter.get('/cv/:lang/preview', (req, res) => {
-    const parsedLang = langParamSchema.safeParse(req.params.lang);
-    if (!parsedLang.success) {
-      res.status(400).json({ error: 'Language must be en or id.' });
-      return;
+  adminRouter.get('/cv/:lang/preview', async (req, res) => {
+    try {
+      const parsedLang = langParamSchema.safeParse(req.params.lang);
+      if (!parsedLang.success) {
+        res.status(400).json({ error: 'Language must be en or id.' });
+        return;
+      }
+      const row = await db.queryOne<RawCvRow>('SELECT * FROM cv_files WHERE lang = ?', [
+        parsedLang.data,
+      ]);
+      const filePath = row ? resolvePrivateCvPath(row.stored_filename) : null;
+      if (!row || !filePath) {
+        res.status(404).json({ error: 'No CV uploaded for this language.' });
+        return;
+      }
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader(
+        'Content-Disposition',
+        `inline; filename="${row.original_filename.replace(/"/g, '')}"`
+      );
+      res.sendFile(filePath);
+    } catch (err) {
+      console.error('CV preview failed:', err);
+      res.status(500).json({ error: 'Unable to preview CV right now.' });
     }
-    const row = db
-      .prepare('SELECT * FROM cv_files WHERE lang = ?')
-      .get(parsedLang.data) as RawCvRow | undefined;
-    const filePath = row ? resolvePrivateCvPath(row.stored_filename) : null;
-    if (!row || !filePath) {
-      res.status(404).json({ error: 'No CV uploaded for this language.' });
-      return;
-    }
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader(
-      'Content-Disposition',
-      `inline; filename="${row.original_filename.replace(/"/g, '')}"`
-    );
-    res.sendFile(filePath);
   });
 
   adminRouter.post('/cv/:lang', (req, res) => {
@@ -1254,7 +1353,7 @@ export function createApiRouter(): Router {
     }
     const lang = parsedLang.data;
 
-    pdfUpload.single('file')(req, res, (err: unknown) => {
+    pdfUpload.single('file')(req, res, async (err: unknown) => {
       if (err) {
         const code = (err as { code?: string })?.code;
         if (code === 'LIMIT_FILE_SIZE') {
@@ -1272,32 +1371,38 @@ export function createApiRouter(): Router {
         return;
       }
       try {
-        const previous = db
-          .prepare('SELECT stored_filename, download_count FROM cv_files WHERE lang = ?')
-          .get(lang) as { stored_filename: string; download_count: number } | undefined;
+        const previous = await db.queryOne<{ stored_filename: string; download_count: number }>(
+          'SELECT stored_filename, download_count FROM cv_files WHERE lang = ?',
+          [lang]
+        );
 
         const saved = saveValidatedPrivateCv(req.file, lang);
 
-        db.prepare(`
-          INSERT OR REPLACE INTO cv_files (
-            lang, stored_filename, original_filename, size_bytes, mime_type, download_count, uploaded_at
-          ) VALUES (?, ?, ?, ?, 'application/pdf', ?, datetime('now'))
-        `).run(
-          lang,
-          saved.storedFilename,
-          saved.originalFilename,
-          saved.sizeBytes,
-          previous?.download_count ?? 0
+        await upsertRow(
+          db,
+          'cv_files',
+          {
+            lang,
+            stored_filename: saved.storedFilename,
+            original_filename: saved.originalFilename,
+            size_bytes: saved.sizeBytes,
+            mime_type: 'application/pdf',
+            download_count: Number(previous?.download_count ?? 0),
+            uploaded_at: nowIso(),
+          },
+          'lang'
         );
 
         if (previous?.stored_filename && previous.stored_filename !== saved.storedFilename) {
           removePrivateCvIfExists(previous.stored_filename);
         }
 
-        res.status(201).json({
-          cv_files: getCvMetadata(true),
-          last_published_at: touchPublishedAt(),
-        });
+        const [cv_files, last_published_at] = await Promise.all([
+          getCvMetadata(true),
+          touchPublishedAt(),
+        ]);
+
+        res.status(201).json({ cv_files, last_published_at });
       } catch (saveErr) {
         const message = saveErr instanceof Error ? saveErr.message : 'Invalid PDF file.';
         res.status(400).json({ error: message });
@@ -1305,27 +1410,34 @@ export function createApiRouter(): Router {
     });
   });
 
-  adminRouter.delete('/cv/:lang', (req, res) => {
-    const parsedLang = langParamSchema.safeParse(req.params.lang);
-    if (!parsedLang.success) {
-      res.status(400).json({ error: 'Language must be en or id.' });
-      return;
-    }
-    const lang = parsedLang.data;
-    const previous = db
-      .prepare('SELECT stored_filename FROM cv_files WHERE lang = ?')
-      .get(lang) as { stored_filename: string } | undefined;
+  adminRouter.delete('/cv/:lang', async (req, res) => {
+    try {
+      const parsedLang = langParamSchema.safeParse(req.params.lang);
+      if (!parsedLang.success) {
+        res.status(400).json({ error: 'Language must be en or id.' });
+        return;
+      }
+      const lang = parsedLang.data;
+      const previous = await db.queryOne<{ stored_filename: string }>(
+        'SELECT stored_filename FROM cv_files WHERE lang = ?',
+        [lang]
+      );
 
-    db.prepare('DELETE FROM cv_files WHERE lang = ?').run(lang);
-    if (previous?.stored_filename) {
-      removePrivateCvIfExists(previous.stored_filename);
-    }
+      await db.execute('DELETE FROM cv_files WHERE lang = ?', [lang]);
+      if (previous?.stored_filename) {
+        removePrivateCvIfExists(previous.stored_filename);
+      }
 
-    res.json({
-      ok: true,
-      cv_files: getCvMetadata(true),
-      last_published_at: touchPublishedAt(),
-    });
+      const [cv_files, last_published_at] = await Promise.all([
+        getCvMetadata(true),
+        touchPublishedAt(),
+      ]);
+
+      res.json({ ok: true, cv_files, last_published_at });
+    } catch (err) {
+      console.error('CV delete failed:', err);
+      res.status(500).json({ error: 'Failed to delete CV file.' });
+    }
   });
 
   adminRouter.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

@@ -60,9 +60,9 @@ const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: typeof User }> = [
   { id: 'sections', label: 'Sections', icon: LayoutList },
   { id: 'projects', label: 'Projects', icon: FolderKanban },
   { id: 'skills', label: 'Skills', icon: Code2 },
-  { id: 'experience', label: 'Experience', icon: Briefcase },
-  { id: 'certifications', label: 'Certifications', icon: Award },
-  { id: 'socials', label: 'Social Links', icon: Share2 },
+  { id: 'experience', label: 'Education & Exp', icon: Briefcase },
+  { id: 'certifications', label: 'Certificates', icon: Award },
+  { id: 'socials', label: 'Socials', icon: Share2 },
   { id: 'seo', label: 'SEO', icon: Globe },
   { id: 'inbox', label: 'Inbox', icon: Inbox },
 ];

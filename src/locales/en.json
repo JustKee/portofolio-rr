@@ -12,11 +12,11 @@
   },
   "hero": {
     "availability": "Status",
-    "viewProjects": "Selected work",
+    "viewProjects": "View projects",
     "contact": "Get in touch",
     "downloadCv": "Download CV",
-    "yearsExperience": "Years experience",
-    "projectsShipped": "Projects shipped",
+    "yearsExperience": "GPA / Highlight",
+    "projectsShipped": "Projects built",
     "location": "Location",
     "scrollHint": "Scroll"
   },
@@ -37,8 +37,8 @@
     "basedIn": "Based in",
     "availability": "Availability",
     "directEmail": "Direct email",
-    "experience": "Experience",
-    "shipped": "Shipped"
+    "experience": "GPA / Highlight",
+    "shipped": "Projects"
   },
   "skills": {
     "defaultTitle": "Skills",
@@ -75,25 +75,25 @@
   },
   "experience": {
     "defaultTitle": "Experience",
-    "heading": "Experience & education",
-    "workHeading": "Work experience",
+    "heading": "Education & experience",
+    "workHeading": "Internship & organization",
     "educationHeading": "Education",
     "present": "Present",
-    "emptyWork": "No work experience entries yet.",
+    "emptyWork": "No internship or organization entries yet.",
     "emptyEducation": "No education entries yet."
   },
   "certifications": {
-    "defaultTitle": "Certifications",
-    "heading": "Certifications",
+    "defaultTitle": "Certificates",
+    "heading": "Certificates",
     "issued": "Issued",
     "credentialId": "ID",
     "verify": "Verify",
-    "empty": "No certifications listed yet."
+    "empty": "No certificates listed yet."
   },
   "contact": {
     "defaultTitle": "Contact",
     "heading": "Start a conversation",
-    "intro": "Available for focused product engineering, technical direction, and consulting.",
+    "intro": "Open to entry-level roles, internships, and collaborative web projects. Feel free to send a message.",
     "emailLabel": "Email",
     "locationLabel": "Location",
     "socialLabel": "Elsewhere",

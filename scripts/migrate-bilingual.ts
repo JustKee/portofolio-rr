@@ -1,13 +1,19 @@
 /**
  * Standalone idempotent migration for converting single-language portfolio columns
  * into bilingual JSON objects `{ "en": "...", "id": "..." }`.
+ * Works with both MySQL and SQLite.
  *
  * Usage:
- *   npm run migrate:bilingual                    # Puts existing text into DEFAULT_CONTENT_LANG (default: en)
+ *   npm run migrate:bilingual
  *   npm run migrate:bilingual -- --default-lang=id
  */
 import { config } from '../server/config.ts';
-import { initSchema, invalidateExportCache, migrateExistingContentToBilingual } from '../server/db.ts';
+import {
+  db,
+  initSchema,
+  invalidateExportCache,
+  migrateExistingContentToBilingual,
+} from '../server/db.ts';
 import type { Lang } from '../server/i18n.ts';
 
 function resolveTargetLang(): Lang {
@@ -20,12 +26,23 @@ function resolveTargetLang(): Lang {
   return config.defaultContentLang;
 }
 
-initSchema();
-const targetLang = resolveTargetLang();
-const updated = migrateExistingContentToBilingual(targetLang);
-invalidateExportCache();
-console.log(
-  updated > 0
-    ? `Migrated ${updated} single-language field(s) to bilingual JSON (default: ${targetLang}).`
-    : `All portfolio fields are already bilingual (default: ${targetLang}).`
-);
+async function main() {
+  await initSchema();
+  const targetLang = resolveTargetLang();
+  const updated = await migrateExistingContentToBilingual(targetLang);
+  invalidateExportCache();
+  console.log(
+    updated > 0
+      ? `Migrated ${updated} single-language field(s) to bilingual JSON (${config.dbClient}, default: ${targetLang}).`
+      : `All portfolio fields are already bilingual (${config.dbClient}, default: ${targetLang}).`
+  );
+}
+
+main()
+  .catch((err) => {
+    console.error('Migration failed:', err);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await db.close();
+  });

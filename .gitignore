@@ -4,5 +4,15 @@ dist/
 coverage/
 .DS_Store
 *.log
+
+# Environment secrets (never commit real .env files)
 .env*
 !.env.example
+
+# Local SQLite database & cached PDF/PPTX exports
+data/
+
+# Private uploaded CV PDFs & user-uploaded images
+storage/cv/
+uploads/*
+!uploads/.gitkeep

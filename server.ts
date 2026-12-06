@@ -10,8 +10,8 @@ import { timingSafeEqualStr } from './server/middleware.ts';
 import { createApiRouter } from './server/routes.ts';
 
 async function startServer() {
-  initSchema();
-  seedDefaultContent(false);
+  await initSchema();
+  await seedDefaultContent(false);
 
   const app = express();
   app.set('trust proxy', 1);

@@ -216,12 +216,13 @@ export function ProfileTab({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="pf-years" className={labelClass}>
-              Years Experience
+              GPA / Highlight Stat
             </label>
             <input
               id="pf-years"
               type="text"
               maxLength={20}
+              placeholder="3.82 / 4.0"
               value={form.years_experience}
               onChange={(e) => setForm({ ...form, years_experience: e.target.value })}
               className={inputClass}
@@ -229,12 +230,13 @@ export function ProfileTab({
           </div>
           <div>
             <label htmlFor="pf-shipped" className={labelClass}>
-              Projects Shipped
+              Projects Count
             </label>
             <input
               id="pf-shipped"
               type="text"
               maxLength={20}
+              placeholder="6"
               value={form.projects_shipped}
               onChange={(e) => setForm({ ...form, projects_shipped: e.target.value })}
               className={inputClass}
@@ -249,8 +251,8 @@ export function ProfileTab({
           maxLength={160}
           value={form.headline}
           onChange={(headline) => setForm({ ...form, headline })}
-          placeholderEn="Senior Full-Stack Engineer"
-          placeholderId="Senior Full-Stack Engineer"
+          placeholderEn="Junior Full-Stack Developer · Fresh Graduate"
+          placeholderId="Junior Full-Stack Developer · Fresh Graduate"
         />
 
         <LocalizedInput
@@ -267,8 +269,8 @@ export function ProfileTab({
           maxLength={180}
           value={form.availability}
           onChange={(availability) => setForm({ ...form, availability })}
-          placeholderEn="Open to select engagements"
-          placeholderId="Terbuka untuk proyek terpilih"
+          placeholderEn="Open for entry-level & internship roles"
+          placeholderId="Terbuka untuk posisi fresh graduate & magang"
         />
 
         <LocalizedInput

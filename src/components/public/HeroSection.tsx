@@ -129,7 +129,7 @@ export function HeroSection({
                 {t('hero.yearsExperience')}
               </p>
               <p className="mt-2 font-display text-3xl font-bold tracking-tight text-[var(--text)] tabular-nums">
-                {profile.years_experience || '9+'}
+                {profile.years_experience || '3.82 / 4.0'}
               </p>
             </div>
             <div className="py-6 sm:px-6">
@@ -137,7 +137,7 @@ export function HeroSection({
                 {t('hero.projectsShipped')}
               </p>
               <p className="mt-2 font-display text-3xl font-bold tracking-tight text-[var(--text)] tabular-nums">
-                {profile.projects_shipped || '42'}
+                {profile.projects_shipped || '6'}
               </p>
             </div>
             <div className="py-6 sm:pl-6">

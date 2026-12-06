@@ -1,4 +1,4 @@
-import { ArrowUpRight, Github, LayoutGrid, List, X } from 'lucide-react';
+import { ArrowUpRight, Github, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../../lib/i18n';
 import { safeUrl } from '../../lib/url';
@@ -23,18 +23,13 @@ export function ProjectsSection({
   sectionNumber,
 }: ProjectsSectionProps) {
   const { lang, pick, t } = useI18n();
-  const [viewMode, setViewMode] = useState<'index' | 'grid'>('index');
-  const [filterMode, setFilterMode] = useState<'category' | 'tech'>('category');
-  const [activeFilter, setActiveFilter] = useState<string>(ALL_KEY);
-  const [hoveredId, setHoveredId] = useState<number | null>(null);
+  const [activeCategory, setActiveCategory] = useState<string>(ALL_KEY);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
 
   // Reset category filter when switching languages so localized labels stay matched.
   useEffect(() => {
-    if (filterMode === 'category') {
-      setActiveFilter(ALL_KEY);
-    }
-  }, [lang, filterMode]);
+    setActiveCategory(ALL_KEY);
+  }, [lang]);
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -45,31 +40,10 @@ export function ProjectsSection({
     return [ALL_KEY, ...Array.from(set)];
   }, [projects, pick]);
 
-  const techList = useMemo(() => {
-    const set = new Set<string>();
-    projects.forEach((p) => {
-      p.tech_tags.forEach((tag) => set.add(tag));
-    });
-    return [ALL_KEY, ...Array.from(set)];
-  }, [projects]);
-
-  const filterOptions = filterMode === 'category' ? categories : techList;
-
   const filteredProjects = useMemo(() => {
-    if (activeFilter === ALL_KEY) return projects;
-    if (filterMode === 'category') {
-      return projects.filter((p) => pick(p.category) === activeFilter);
-    }
-    return projects.filter((p) => p.tech_tags.includes(activeFilter));
-  }, [projects, activeFilter, filterMode, pick]);
-
-  const previewProject = useMemo(() => {
-    if (hoveredId !== null) {
-      const match = filteredProjects.find((p) => p.id === hoveredId);
-      if (match) return match;
-    }
-    return filteredProjects[0] || null;
-  }, [hoveredId, filteredProjects]);
+    if (activeCategory === ALL_KEY) return projects;
+    return projects.filter((p) => pick(p.category) === activeCategory);
+  }, [projects, activeCategory, pick]);
 
   useEffect(() => {
     if (!selectedProject) return;
@@ -102,208 +76,53 @@ export function ProjectsSection({
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              role="group"
-              aria-label={t('projects.filterByCategory')}
-              className="inline-flex border border-[var(--border)]"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setFilterMode('category');
-                  setActiveFilter(ALL_KEY);
-                }}
-                className={`min-h-[36px] px-3 text-xs font-medium tracking-wider uppercase transition-colors duration-150 ${
-                  filterMode === 'category'
-                    ? 'bg-[var(--inverse-bg)] text-[var(--inverse-text)]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-                }`}
-              >
-                {t('projects.filterByCategory')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setFilterMode('tech');
-                  setActiveFilter(ALL_KEY);
-                }}
-                className={`min-h-[36px] border-l border-[var(--border)] px-3 text-xs font-medium tracking-wider uppercase transition-colors duration-150 ${
-                  filterMode === 'tech'
-                    ? 'bg-[var(--inverse-bg)] text-[var(--inverse-text)]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-                }`}
-              >
-                {t('projects.filterByTech')}
-              </button>
-            </div>
+          <p className="font-mono-index text-xs tracking-wider uppercase text-[var(--text-muted)]">
+            {t('projects.showing', {
+              count: String(filteredProjects.length),
+              total: String(projects.length),
+            })}
+          </p>
+        </div>
 
-            <div
-              role="group"
-              aria-label="Project layout view"
-              className="inline-flex border border-[var(--border)]"
-            >
-              <button
-                type="button"
-                onClick={() => setViewMode('index')}
-                aria-label={t('projects.viewIndex')}
-                aria-pressed={viewMode === 'index'}
-                className={`inline-flex h-9 w-9 items-center justify-center transition-colors duration-150 ${
-                  viewMode === 'index'
-                    ? 'bg-[var(--inverse-bg)] text-[var(--inverse-text)]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-                }`}
-              >
-                <List className="h-4 w-4" strokeWidth={1.75} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('grid')}
-                aria-label={t('projects.viewGrid')}
-                aria-pressed={viewMode === 'grid'}
-                className={`inline-flex h-9 w-9 items-center justify-center border-l border-[var(--border)] transition-colors duration-150 ${
-                  viewMode === 'grid'
-                    ? 'bg-[var(--inverse-bg)] text-[var(--inverse-text)]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-                }`}
-              >
-                <LayoutGrid className="h-4 w-4" strokeWidth={1.75} />
-              </button>
-            </div>
+        {categories.length > 2 && (
+          <div
+            role="tablist"
+            aria-label={t('projects.filterByCategory')}
+            className="mt-8 flex flex-wrap items-center gap-2 border-y border-[var(--border)] py-4"
+          >
+            {categories.map((option) => {
+              const active = activeCategory === option;
+              const label = option === ALL_KEY ? t('projects.all') : option;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveCategory(option)}
+                  className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-[2px] px-3 py-1 text-xs font-medium transition-colors duration-150 ${
+                    active
+                      ? 'bg-[#FFD400] font-semibold text-[#0A0A0A]'
+                      : 'border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label={`Filter projects by ${filterMode}`}
-          className="mt-8 flex flex-wrap items-center gap-2 border-y border-[var(--border)] py-4"
-        >
-          {filterOptions.map((option) => {
-            const active = activeFilter === option;
-            const label = option === ALL_KEY ? t('projects.all') : option;
-            return (
-              <button
-                key={option}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveFilter(option)}
-                className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-[2px] px-3 py-1 text-xs font-medium transition-colors duration-150 ${
-                  active
-                    ? 'bg-[#FFD400] font-semibold text-[#0A0A0A]'
-                    : 'border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text)]'
-                }`}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
+        )}
 
         {filteredProjects.length === 0 ? (
-          <div className="border-b border-[var(--border)] py-14">
+          <div className="mt-8 border-y border-[var(--border)] py-14">
             <p className="text-sm text-[var(--text-muted)]">{t('projects.empty')}</p>
             <button
               type="button"
-              onClick={() => setActiveFilter(ALL_KEY)}
+              onClick={() => setActiveCategory(ALL_KEY)}
               className="mt-4 rounded-[2px] border border-[var(--border-strong)] px-4 py-2 text-xs font-semibold uppercase text-[var(--text)] hover:border-[#FFD400]"
             >
               {t('projects.clearFilters')}
             </button>
-          </div>
-        ) : viewMode === 'index' ? (
-          <div className="grid grid-cols-1 gap-10 pt-2 lg:grid-cols-12 lg:gap-10">
-            <div className="lg:col-span-8">
-              <div className="hidden grid-cols-12 border-b border-[var(--border)] py-3 font-mono-index text-[11px] tracking-widest uppercase text-[var(--text-muted)] sm:grid">
-                <span className="col-span-1">{t('projects.colIndex')}</span>
-                <span className="col-span-5">{t('projects.colProject')}</span>
-                <span className="col-span-4">{t('projects.colStack')}</span>
-                <span className="col-span-2 text-right">{t('projects.colYear')}</span>
-              </div>
-
-              <ul className="divide-y divide-[var(--border)]">
-                {filteredProjects.map((project, idx) => {
-                  const isHighlighted = previewProject?.id === project.id;
-                  const title = pick(project.title);
-                  const category = pick(project.category);
-                  return (
-                    <li
-                      key={project.id}
-                      onMouseEnter={() => setHoveredId(project.id)}
-                      onFocus={() => setHoveredId(project.id)}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setSelectedProject(project)}
-                        className={`group grid w-full grid-cols-1 items-baseline gap-2 border-b border-transparent py-5 text-left transition-colors duration-150 hover:border-[#FFD400] sm:grid-cols-12 sm:gap-4 ${
-                          isHighlighted ? 'text-[var(--text)]' : ''
-                        }`}
-                      >
-                        <span className="font-mono-index text-xs text-[var(--text-muted)] sm:col-span-1">
-                          {String(idx + 1).padStart(2, '0')}
-                        </span>
-
-                        <span className="sm:col-span-5">
-                          <span className="font-display block text-xl font-bold tracking-tight text-[var(--text)] transition-colors group-hover:underline group-hover:decoration-[#FFD400] group-hover:decoration-2 group-hover:underline-offset-4">
-                            {title}
-                          </span>
-                          <span className="mt-1 block text-xs text-[var(--text-muted)]">
-                            {category}
-                          </span>
-                        </span>
-
-                        <span className="text-xs leading-relaxed text-[var(--text-muted)] sm:col-span-4">
-                          {project.tech_tags.join(' · ')}
-                        </span>
-
-                        <span className="flex items-center justify-between gap-2 font-mono-index text-xs text-[var(--text-muted)] sm:col-span-2 sm:justify-end">
-                          <span>{project.year}</span>
-                          <ArrowUpRight
-                            className="h-4 w-4 text-[var(--text)] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                            strokeWidth={1.75}
-                          />
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-
-            <aside className="hidden lg:col-span-4 lg:block">
-              {previewProject && (
-                <div className="sticky top-24 pt-3">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProject(previewProject)}
-                    className="group block w-full border border-[var(--border)] bg-[var(--bg)] text-left transition-colors duration-150 hover:border-[#FFD400]"
-                  >
-                    <div className="aspect-[4/3] w-full overflow-hidden border-b border-[var(--border)]">
-                      <SafeImage
-                        key={previewProject.id}
-                        src={previewProject.thumbnail_url}
-                        alt={pick(previewProject.title)}
-                        fallbackLabel={pick(previewProject.title)}
-                        className="h-full w-full object-cover"
-                        containerClassName="h-full w-full"
-                      />
-                    </div>
-                    <div className="p-4">
-                      <p className="font-mono-index text-[11px] uppercase text-[var(--text-muted)]">
-                        {pick(previewProject.category)} · {previewProject.year}
-                      </p>
-                      <p className="mt-2 text-sm leading-relaxed text-[var(--text)]">
-                        {pick(previewProject.summary)}
-                      </p>
-                      <span className="mt-4 inline-flex items-center gap-1 font-mono-index text-[11px] font-medium uppercase text-[var(--text)] underline decoration-[#FFD400] decoration-2 underline-offset-4">
-                        {t('projects.details')}
-                        <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      </span>
-                    </div>
-                  </button>
-                </div>
-              )}
-            </aside>
           </div>
         ) : (
           <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2">
@@ -321,7 +140,7 @@ export function ProjectsSection({
                   <button
                     type="button"
                     onClick={() => setSelectedProject(project)}
-                    className="aspect-[4/3] w-full overflow-hidden border-b border-[var(--border)] text-left"
+                    className="aspect-[16/10] w-full overflow-hidden border-b border-[var(--border)] text-left"
                     aria-label={`${t('projects.details')}: ${title}`}
                   >
                     <SafeImage

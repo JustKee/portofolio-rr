@@ -28,14 +28,36 @@ function normalizeAdminPath(raw?: string): string {
   return withSlash.length > 1 ? withSlash.replace(/\/+$/, '') : '/x-7f3k2-panel';
 }
 
+export type DbClientType = 'mysql' | 'sqlite';
+
+function resolveDbClient(): DbClientType {
+  const explicit = stripWrappingQuotes(process.env.DB_CLIENT).toLowerCase();
+  if (explicit === 'mysql') return 'mysql';
+  if (explicit === 'sqlite') return 'sqlite';
+  // Use MySQL automatically when DB_HOST or DB_NAME is provided in .env (e.g. Laragon/XAMPP).
+  if (stripWrappingQuotes(process.env.DB_HOST) || stripWrappingQuotes(process.env.DB_NAME)) {
+    return 'mysql';
+  }
+  return 'sqlite';
+}
+
 const rootDir = process.cwd();
 const parsedMaxCvMb = Number(process.env.MAX_CV_SIZE_MB);
 const maxCvSizeMb = Number.isFinite(parsedMaxCvMb) && parsedMaxCvMb > 0 ? parsedMaxCvMb : 5;
+const parsedDbPort = Number(process.env.DB_PORT);
 
 export const config = {
   port: Number(process.env.PORT) || 3000,
   nodeEnv: process.env.NODE_ENV || 'development',
   isProd: process.env.NODE_ENV === 'production',
+  dbClient: resolveDbClient(),
+  mysql: {
+    host: stripWrappingQuotes(process.env.DB_HOST) || '127.0.0.1',
+    port: Number.isFinite(parsedDbPort) && parsedDbPort > 0 ? parsedDbPort : 3306,
+    user: stripWrappingQuotes(process.env.DB_USER) || 'root',
+    password: stripWrappingQuotes(process.env.DB_PASSWORD),
+    database: stripWrappingQuotes(process.env.DB_NAME) || 'portfolio_db',
+  },
   adminPath: normalizeAdminPath(process.env.ADMIN_PATH),
   adminUsername: stripWrappingQuotes(process.env.ADMIN_USERNAME) || 'admin',
   adminPasswordHash: stripWrappingQuotes(process.env.ADMIN_PASSWORD_HASH),
@@ -47,7 +69,7 @@ export const config = {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
-  appUrl: (process.env.APP_URL || '').trim(),
+  appUrl: stripWrappingQuotes(process.env.APP_URL),
   defaultContentLang: process.env.DEFAULT_CONTENT_LANG === 'id' ? ('id' as const) : ('en' as const),
   maxCvSizeMb,
   maxCvSizeBytes: Math.round(maxCvSizeMb * 1024 * 1024),

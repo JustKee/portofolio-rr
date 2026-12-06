@@ -12,11 +12,11 @@
   },
   "hero": {
     "availability": "Status",
-    "viewProjects": "Karya pilihan",
+    "viewProjects": "Lihat proyek",
     "contact": "Hubungi saya",
     "downloadCv": "Unduh CV",
-    "yearsExperience": "Tahun pengalaman",
-    "projectsShipped": "Proyek dirilis",
+    "yearsExperience": "IPK / Highlight",
+    "projectsShipped": "Proyek dibuat",
     "location": "Lokasi",
     "scrollHint": "Gulir"
   },
@@ -37,8 +37,8 @@
     "basedIn": "Domisili",
     "availability": "Ketersediaan",
     "directEmail": "Email langsung",
-    "experience": "Pengalaman",
-    "shipped": "Dirilis"
+    "experience": "IPK / Highlight",
+    "shipped": "Proyek"
   },
   "skills": {
     "defaultTitle": "Keahlian",
@@ -75,25 +75,25 @@
   },
   "experience": {
     "defaultTitle": "Pengalaman",
-    "heading": "Pengalaman & pendidikan",
-    "workHeading": "Pengalaman kerja",
+    "heading": "Pendidikan & pengalaman",
+    "workHeading": "Magang & organisasi",
     "educationHeading": "Pendidikan",
     "present": "Sekarang",
-    "emptyWork": "Belum ada data pengalaman kerja.",
+    "emptyWork": "Belum ada data magang atau organisasi.",
     "emptyEducation": "Belum ada data pendidikan."
   },
   "certifications": {
-    "defaultTitle": "Sertifikasi",
-    "heading": "Sertifikasi",
+    "defaultTitle": "Sertifikat",
+    "heading": "Sertifikat",
     "issued": "Diterbitkan",
     "credentialId": "ID",
     "verify": "Verifikasi",
-    "empty": "Belum ada sertifikasi yang ditampilkan."
+    "empty": "Belum ada sertifikat yang ditampilkan."
   },
   "contact": {
     "defaultTitle": "Kontak",
     "heading": "Mulai percakapan",
-    "intro": "Tersedia untuk rekayasa produk, arahan teknis, dan konsultasi.",
+    "intro": "Terbuka untuk posisi fresh graduate, magang, dan kolaborasi proyek web. Silakan kirim pesan.",
     "emailLabel": "Email",
     "locationLabel": "Lokasi",
     "socialLabel": "Tautan lain",
