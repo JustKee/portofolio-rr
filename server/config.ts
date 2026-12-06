@@ -46,10 +46,12 @@ const parsedMaxCvMb = Number(process.env.MAX_CV_SIZE_MB);
 const maxCvSizeMb = Number.isFinite(parsedMaxCvMb) && parsedMaxCvMb > 0 ? parsedMaxCvMb : 5;
 const parsedDbPort = Number(process.env.DB_PORT);
 
+const isProd = process.env.NODE_ENV === 'production';
+
 export const config = {
-  port: Number(process.env.PORT) || 3000,
+  port: isProd ? Number(process.env.PORT) || 3000 : 3000,
   nodeEnv: process.env.NODE_ENV || 'development',
-  isProd: process.env.NODE_ENV === 'production',
+  isProd,
   dbClient: resolveDbClient(),
   mysql: {
     host: stripWrappingQuotes(process.env.DB_HOST) || '127.0.0.1',

@@ -47,6 +47,7 @@ export function nowMysqlDateTime(): string {
 let sqliteInstance: Database.Database | null = null;
 let mysqlPool: Pool | null = null;
 let initialized = false;
+let activeDialect: DbClientType = config.dbClient;
 
 function getSqlite(): Database.Database {
   if (!sqliteInstance) {
@@ -117,32 +118,32 @@ function getMysqlPool(): Pool {
 
 export const db: DbAdapter = {
   get dialect(): DbClientType {
-    return config.dbClient;
+    return activeDialect;
   },
 
   async queryOne<T>(sql: string, params: unknown[] = []): Promise<T | undefined> {
-    if (config.dbClient === 'mysql') {
+    if (activeDialect === 'mysql') {
       return makeMysqlRunner(getMysqlPool()).queryOne<T>(sql, params);
     }
     return makeSqliteRunner(getSqlite()).queryOne<T>(sql, params);
   },
 
   async queryAll<T>(sql: string, params: unknown[] = []): Promise<T[]> {
-    if (config.dbClient === 'mysql') {
+    if (activeDialect === 'mysql') {
       return makeMysqlRunner(getMysqlPool()).queryAll<T>(sql, params);
     }
     return makeSqliteRunner(getSqlite()).queryAll<T>(sql, params);
   },
 
   async execute(sql: string, params: unknown[] = []): Promise<ExecResult> {
-    if (config.dbClient === 'mysql') {
+    if (activeDialect === 'mysql') {
       return makeMysqlRunner(getMysqlPool()).execute(sql, params);
     }
     return makeSqliteRunner(getSqlite()).execute(sql, params);
   },
 
   async transaction<T>(fn: (tx: DbQueryRunner) => Promise<T>): Promise<T> {
-    if (config.dbClient === 'mysql') {
+    if (activeDialect === 'mysql') {
       const conn = await getMysqlPool().getConnection();
       await conn.beginTransaction();
       try {
@@ -236,6 +237,7 @@ async function ensureMysqlDatabaseExists(): Promise<void> {
     port: config.mysql.port,
     user: config.mysql.user,
     password: config.mysql.password,
+    connectTimeout: 2500,
   });
   try {
     await bootstrap.query(
@@ -373,18 +375,37 @@ const MYSQL_SCHEMA_STATEMENTS: string[] = [
 export async function initSchema(): Promise<void> {
   if (initialized) return;
 
-  if (config.dbClient === 'mysql') {
-    await ensureMysqlDatabaseExists();
-    const pool = getMysqlPool();
-    for (const stmt of MYSQL_SCHEMA_STATEMENTS) {
-      await pool.query(stmt);
+  if (activeDialect === 'mysql') {
+    try {
+      await ensureMysqlDatabaseExists();
+      const pool = getMysqlPool();
+      for (const stmt of MYSQL_SCHEMA_STATEMENTS) {
+        await pool.query(stmt);
+      }
+      initialized = true;
+      await migrateExistingContentToBilingual(config.defaultContentLang);
+      console.log(
+        `[DB] Connected to MySQL (${config.mysql.user}@${config.mysql.host}:${config.mysql.port}/${config.mysql.database})`
+      );
+      return;
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      const unreachable = ['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'EHOSTUNREACH', 'ECONNRESET'].includes(
+        code
+      );
+      if (!config.isProd && unreachable) {
+        if (mysqlPool) {
+          await mysqlPool.end().catch(() => {});
+          mysqlPool = null;
+        }
+        activeDialect = 'sqlite';
+        console.warn(
+          `[DB] MySQL at ${config.mysql.host}:${config.mysql.port} is unreachable (${code}). Falling back to local SQLite (${config.dbPath}).`
+        );
+      } else {
+        throw err;
+      }
     }
-    initialized = true;
-    await migrateExistingContentToBilingual(config.defaultContentLang);
-    console.log(
-      `[DB] Connected to MySQL (${config.mysql.user}@${config.mysql.host}:${config.mysql.port}/${config.mysql.database})`
-    );
-    return;
   }
 
   const sqlite = getSqlite();
